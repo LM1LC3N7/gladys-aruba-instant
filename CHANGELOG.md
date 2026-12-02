@@ -6,6 +6,8 @@ All notable changes to this integration are documented in this file. The format 
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-02
+
 ### Added
 
 - First version: Aruba Instant cluster read through the REST API of the master AP (HTTPS 4343, pinned
@@ -13,3 +15,6 @@ All notable changes to this integration are documented in this file. The format 
   online, Wi-Fi clients, presence of up to 32 chosen MAC addresses with an away delay; one session per
   read, always logged out; refused credentials kept as an 8-bit salted mark and never tried again alone;
   429/5xx pause kept in `/data`; docs in English and French.
+
+[Unreleased]: https://github.com/LM1LC3N7/gladys-aruba-instant/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/LM1LC3N7/gladys-aruba-instant/releases/tag/v0.1.1

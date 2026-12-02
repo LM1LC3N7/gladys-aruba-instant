@@ -1,6 +1,6 @@
 {
   "name": "gladys-aruba-instant",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Gladys Assistant external integration for Aruba Instant (HPE) access points: the APs online, the Wi-Fi clients and the presence of chosen MAC addresses, read only through the REST API of the master AP over HTTPS with a pinned certificate. Unofficial, not affiliated with HPE nor Aruba.",
   "type": "module",

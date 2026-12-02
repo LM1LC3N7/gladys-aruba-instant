@@ -1,61 +1,84 @@
-# Demo Devices Template
+# Aruba Instant
 
-This is the user documentation of the integration. Gladys re-hosts this file
-and shows a permanent **Documentation** link to it in the Configuration screen
-(in the user's language, with English as the fallback) — it is when
-configuring that the user needs it most. Keep the short onboarding hints in
-the `section` blocks of the manifest `config_schema`; put the long
-step-by-step (screenshots, troubleshooting…) here.
+Gladys reads your **Aruba Instant** (HPE) Wi-Fi cluster through the REST API of its master access point:
+the access points online, the number of Wi-Fi clients, and the presence of the phones or devices whose MAC
+address you list.
 
-## What you get
+Unofficial integration, not affiliated with HPE nor Aruba. **Never tested with a real device**: written from
+the "Aruba Instant 8.x REST API Guide" of HPE and tested against a simulated AP. Feedback welcome.
 
-Six demo devices show up after installation: a weather station (real data
-from Open-Meteo), a switch, a dimmable light, a smart plug with power
-metering, a motion sensor and a camera.
+## Read only
+
+The integration only sends two **show** commands to the master AP: `show aps` and `show clients`. It never
+sends a configuration command, an action nor a reboot: the client refuses any other command before a byte
+leaves, and no feature of Gladys can write to the APs (a value sent by a scene is refused).
+
+## Before you start
+
+1. On the master Instant AP (or the virtual controller), enable the REST API, in the CLI:
+   `configure terminal`, `allow-rest-api`, `exit`, `commit apply`.
+2. An **administrator account** of the AP (the REST API takes no other). A dedicated one is best.
+3. The **IPv4 address** of the master AP or of the virtual controller (the API needs an IP address in each
+   show command, not a name). The API answers on HTTPS port 4343.
 
 ## Configuration
 
-1. Open the **Configuration** tab of the integration.
-2. Set the **latitude** and **longitude** the demo weather station should
-   observe (they default to Paris), and pick your temperature unit.
-   The **refresh interval** sets how often the weather station and the
-   plug's power are read: every 5 minutes by default, every minute at most.
-3. Save: the devices appear in the **Discovery** tab, ready to be added.
+- **IP address of the master AP**: e.g. `192.168.1.2` (add `:port` if it is not 4343).
+- **Certificate fingerprint** (optional): an Instant AP shows a self-signed certificate. Leave empty, save,
+  then click **Trust the certificate** twice: the first click shows the SHA-256 fingerprint seen (nothing
+  else is sent), compare it with the one your browser shows on `https://<ip>:4343`, then click again within
+  2 minutes. Or type the fingerprint yourself. Nothing, the password neither, is ever sent to another
+  certificate; if the AP shows another one later, everything stops and the status shows the new
+  fingerprint.
+- **User name** and **password** of the AP: the password is kept by Gladys in its database, never shown
+  again, sent only to the master AP in the login, once its certificate is checked.
+- **MAC addresses to track**: separated by commas, 32 at most, e.g. `aa:bb:cc:dd:ee:ff`. A phone often uses
+  a private (random) address per Wi-Fi network: copy the one its Wi-Fi settings show for this network.
+- **Away after** (minutes, 5 by default): a tracked address missing from the client list is said away only
+  after this delay (a sleeping phone leaves the Wi-Fi for a while).
+- **Refresh** (seconds, 60 by default, 30 to 3600).
 
-The **Prefer the local connection** toggle drives the demo plug: it reports
-the channel it actually uses as a badge (local or cloud), with an orange dot
-when it runs degraded (local refused, cloud fallback).
+## Devices (Discovery)
 
-## Actions
+| Device                | Id                                  | Features                                    |
+| --------------------- | ----------------------------------- | ------------------------------------------- |
+| Aruba Instant cluster | `aruba-cluster:main`                | access points online, Wi-Fi clients         |
+| Access point          | `aruba-ap:<serial number>`          | online (1/0), its Wi-Fi clients             |
+| Wi-Fi client          | `aruba-client:<MAC, 12 hex digits>` | present on the Wi-Fi (presence sensor, 1/0) |
 
-- **Test the weather provider** — performs a live request to Open-Meteo and
-  shows the current temperature and humidity under the button.
-- **Identify a device** — pick one of your devices in the list and it will
-  signal itself (the demo light "blinks" in the logs).
+The ids are fixed: the serial number of the AP (`Serial #` of `show aps`, in small letters) and the MAC
+address. An AP whose serial number cannot be read is counted, without a device. Only the tracked addresses
+become devices; the other clients are only counted, and nothing about them is kept.
 
-## Scenes
+## How it reads
 
-The integration adds its own cards to the scene editor (Gladys 5.1 or
-later), under the **Integrations** category:
+Each read is one session: a login (`POST /rest/login`), `show aps`, `show clients`, then a logout
+(`POST /rest/logout`), sent after every login the AP answered, even when a show failed or the integration
+stops meanwhile (a login cut before its answer leaves a session the AP closes at its own idle timeout).
 
-- **Motion detected** (trigger) — starts the scene when a demo motion sensor
-  sees something move. Optionally pick the sensor and what moved (person,
-  animal); left empty, any detection matches. The following actions can
-  read what moved with `{{triggerEvent.data.target}}`.
-- **Identify a device** (action) — makes the chosen device signal itself.
-  It returns whether the device could signal itself, so the following
-  actions can depend on it.
+- An AP missing from a complete `show aps` list is **offline** (0); its client count is then unknown.
+- A tracked address in the client list is **present** (1). Missing from complete lists for longer than the
+  away delay: **away** (0). After a start, an address never seen stays unknown until a full delay has
+  passed.
+- A client list not read, or incomplete (a row that cannot be read, more than 4096 clients, a count that
+  differs from the rows): the presence stays **unknown**, nothing is published.
+- A value is never published as 0 when it is unknown.
 
-## Dashboard
+## Errors
 
-Add the **Demo status** widget to a dashboard: it shows the live
-temperature of the weather station and the power of the office plug, the
-connection the plug currently uses (orange when degraded) and the observed
-location. Its **Identify the light** button makes the demo light signal
-itself.
+- **User name or password refused** (the AP says so at the login): the integration stops trying, so as not
+  to lock the account, until you save other credentials or click **Test the connection**. A refused
+  account is kept in `/data` only as an 8-bit salted mark (it can never tell the password), erased at the
+  next success. A 401/403 on a show, a session expired or a login refused for too many sessions is not a
+  refusal.
+- **429 or 5xx**: the reads pause (1 min to 6 h, the `Retry-After` of the AP when given), also across a
+  restart.
+- Other failures: tried again, spaced (from 30 s, doubling up to 30 min, never sooner than the refresh).
+- **REST API not found**: check `allow-rest-api` on the master AP.
 
-## Troubleshooting
+## Limits
 
-The integration logs everything it does: check the integration logs from the
-Gladys UI (or `docker logs` on the host) with `LOG_LEVEL=debug` for the full
-detail.
+- One cluster per integration; the master AP is read (it answers for the whole cluster).
+- The client list of `show clients` is the CLI text inside the JSON answer: the integration reads its
+  columns by their names (`MAC Address`, `Name`, `Access Point`), from the line of dashes under them.
+- Never tested with a real Instant AP: the shapes of the answers follow the guide and the CLI reference.

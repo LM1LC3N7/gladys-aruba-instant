@@ -9,76 +9,70 @@ A Gladys Assistant **external integration**: a Node.js service (Node 22+, ESM,
 no build step) that runs in its own sandboxed Docker container and talks to
 Gladys through
 [`@gladysassistant/integration-sdk`](https://github.com/GladysAssistant/integration-sdk-js),
-its only runtime dependency. It started from the official JavaScript template.
+its only runtime dependency. It reads an Aruba Instant cluster (HPE) through
+the REST API of its master AP ("Aruba Instant 8.x REST API Guide"), **read
+only**.
 
 ## Commands
 
 ```bash
 npm install
-npm test                                  # node --test, the built-in runner
-node --test test/devices.test.js          # one file
-node --test --test-name-pattern "plug"    # tests whose name matches
+gi test                                   # or npm test (node --test --test-timeout=60000)
+node --test test/app.test.js              # one file (through memcap on the dev VM)
 npm run lint                              # ESLint
 npm run format:check                      # Prettier, as the CI runs it
-npm run format                            # Prettier, fix in place
-npx github:GladysAssistant/integration-store .   # store admission checks
+npm run cover                             # cover.png (800x534), plain Node
+memcap node scripts/mutants.mjs "$(mktemp -d)"   # mutants of the guards, one at a time
 ```
-
-The CI (`.github/workflows/ci.yml`) runs `format:check`, `lint` and `test` on
-Node 22 and 24, and builds the Docker image: run the three commands before
-pushing.
 
 ## Architecture
 
 ```
-index.js                          SDK wiring only: handlers registered before connect()
-src/devices/index.js              registry of the device blueprints + dispatch helpers
-src/devices/<type>.js             one device type per file (buildDevice, onPoll, onSetValue...)
-src/scenes.js                     scene action handlers (manifest `scene_actions`)
-src/widgets.js                    dashboard widget handlers (manifest `widgets`)
-src/config.js                     DEFAULT_CONFIG (mirrors the manifest defaults) + normalization
-src/weather.js                    example driver (Open-Meteo)
-gladys-assistant-integration.json manifest: name, config_schema, actions, image...
-docs/en.md, docs/fr.md            user documentation, re-hosted by Gladys (mandatory)
-test/                             node --test, against the SDK's fake Gladys (integration-sdk/testing)
-.github/scripts/release.mjs       release helpers (manifest bump, changelog), tested in test/
+index.js                          SDK wiring only (src/handlers.js registers before connect())
+src/app.js                        ArubaApp: lifecycle, reads (one session each), presence, config buttons
+src/aruba.js                      REST client on a pinned TLS socket, answers, CLI table parsers
+src/devices.js                    the Gladys devices (pure)
+src/store.js                      /data: pins, refused-account mark, pause, last read
+src/config.js                     DEFAULT_CONFIG (mirrors the manifest) + normalization, MAC addresses
+src/i18n.js                       texts in English and French
+test/helpers/fakeAruba.js         simulated master AP (HTTPS, CLI tables) on 127.0.0.1
+test/kit/                         parts of gladys-testkit (clocks, certificates)
+scripts/mutants.mjs               mutants of the guards (list and runner)
 ```
+
+## Safety rules of this integration
+
+- **Read only**: the client sends only `show aps` and `show clients`
+  (`SHOW_COMMANDS`); any other command is refused before a byte leaves. No
+  feature is writable; `setValue` refuses everything. Never add a
+  configuration command, an action nor a reboot.
+- **One session per read**: login, the two shows, logout (always after a
+  login the AP answered, also when the integration stops; the shutdown waits
+  for it, bounded).
+- The password goes only to the configured address, in the body of the
+  login, on a connection whose certificate is the pinned one, checked before
+  the first byte; the session id travels in the query of the shows. Neither
+  is ever logged, in /data, a status nor an error (errors never carry the
+  path).
+- **Refusal**: only the AP's own envelope (`Status` not "Success") on the
+  login; a refusal about sessions, a 401/403 without it, anything on a show
+  is never one. 8-bit salted mark in /data, lifted by the Test button or other
+  credentials.
+- **Presence**: never "away" from an incomplete or unread client list; away
+  only after the away delay; unknown is never published as 0.
+- Clocks: monotonic for every decision; wall time only for /data.
 
 ## Rules
 
-- **External ids are forever.** Build them with
-  `gladys.externalIds(type, platformId)`, `platformId` being the unique id the
-  platform gives the device (serial, cloud id, MAC), never a label. Gladys keys
-  devices, their history, scenes and dashboards on them: changing one creates a
-  new device and orphans the old one. The same goes for every key users store:
-  manifest `config_schema`, `actions`, widget and scene keys, feature keys.
-- **Every feature carries `name`, `min`, `max`, `read_only` and
-  `has_feedback`**, even where they mean nothing: Gladys stores them NOT NULL.
-  `min`/`max` are `0`/`1` for a binary feature, the real range for a numeric
-  one, `0`/`0` for a feature without a range (text, image...). A missing one
-  can pass the publication on a core that does not check it, then fail when
-  the user clicks "Add" (HTTP 422 `t_device_feature.min cannot be null`). The
-  SDK's fake Gladys refuses it on publication, and `test/devices.test.js`
-  checks them.
-- **The container rootfs is read-only.** Write only under `/data`, the one
-  writable volume. Never log tokens, passwords or API keys.
-- **Versions belong to the Release workflow** (Actions → Release). Never edit
-  `version` in `package.json` or in the manifest, nor the `docker_image` tag,
-  by hand — except on the README's hand-pushed tag path, which bumps all three
-  together before tagging. `test/manifest.test.js` checks they agree.
-- **Changelog.** Every user-visible change adds a line under `## [Unreleased]`
-  in `CHANGELOG.md` (`### Added`, `Changed`, `Fixed`, `Removed`, `Security`).
-  Never write a version heading: the Release workflow moves the section, and it
-  becomes the notes of the GitHub Release.
-- **Manifest.** Texts are multi-language objects `{ "en": ..., "fr": ... }`:
-  `label`, `description` and `placeholder` alike, never a plain string. The
-  catalog `description` holds 10 to 100 characters per language. A field the
-  older cores do not know needs a higher `gladys_version` minimum
-  (`categories`: 4.86.0; `widgets`, `scene_triggers`, `scene_actions`,
-  `type: "provider"`: 5.1.0). `test/manifest.test.js` ties the manifest to the
-  code (defaults, action, scene and widget handlers): change both sides
-  together.
-- **User-facing text** is bilingual (English and French): action messages,
-  manifest texts, and `docs/en.md` / `docs/fr.md`, kept in sync.
-- **Style.** Prettier formats, ESLint catches mistakes. Comments explain why,
-  in English. Tests never touch the network.
+- **External ids are forever**: `aruba-cluster:main`, `aruba-ap:<serial>`,
+  `aruba-client:<mac 12 hex>`, built with `gladys.externalIds`. The same goes
+  for the manifest keys and the feature keys (`src/constants.js` FEATURES).
+- **A device published again never loses a feature** (`withCreatedFeatures`).
+- **The container rootfs is read-only**: write only under `/data`.
+- **Versions belong to the Release workflow**; `test/manifest.test.js` checks
+  that package.json, the lock and the manifest agree.
+- **Changelog**: every user-visible change under `## [Unreleased]`.
+- **User-facing text** is bilingual (English and French), docs in sync with
+  the code.
+- **Tests never touch the network** beyond 127.0.0.1; every wait is bounded
+  (a test fails, it never hangs).

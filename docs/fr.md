@@ -1,67 +1,90 @@
-# Template de démonstration
+# Aruba Instant
 
-Ceci est la documentation utilisateur de l'intégration. Gladys ré-héberge ce
-fichier et affiche un lien **Documentation** permanent vers lui dans l'écran
-de configuration (dans la langue de l'utilisateur, avec l'anglais en repli) —
-c'est au moment de configurer que l'utilisateur en a le plus besoin. Gardez
-les courtes indications d'accueil dans les blocs `section` du `config_schema`
-du manifest ; mettez ici le pas-à-pas détaillé (captures d'écran, dépannage…).
+Gladys lit votre cluster Wi-Fi **Aruba Instant** (HPE) par l'API REST de son point d'accès maître : les
+points d'accès en ligne, le nombre de clients Wi-Fi, et la présence des téléphones ou appareils dont vous
+listez l'adresse MAC.
 
-## Ce que vous obtenez
+Intégration non officielle, sans lien avec HPE ni Aruba. **Jamais testé avec un vrai appareil** : écrite
+d'après le « Aruba Instant 8.x REST API Guide » de HPE et testée contre un AP simulé. Vos retours sont les
+bienvenus.
 
-Six appareils de démonstration apparaissent après l'installation : une
-station météo (vraies données Open-Meteo), un interrupteur, une lampe
-variable, une prise connectée avec mesure de puissance, un détecteur de
-mouvement et une caméra.
+## Lecture seule
+
+L'intégration n'envoie que deux commandes **show** à l'AP maître : `show aps` et `show clients`. Elle
+n'envoie jamais de commande de configuration, d'action ni de redémarrage : le client refuse toute autre
+commande avant qu'un octet parte, et aucune fonction de Gladys ne peut écrire vers les AP (une valeur envoyée
+par une scène est refusée).
+
+## Avant de commencer
+
+1. Sur l'AP Instant maître (ou le contrôleur virtuel), activez l'API REST, en CLI :
+   `configure terminal`, `allow-rest-api`, `exit`, `commit apply`.
+2. Un **compte administrateur** de l'AP (l'API REST n'en prend pas d'autre). Un compte dédié est préférable.
+3. L'**adresse IPv4** de l'AP maître ou du contrôleur virtuel (l'API demande une adresse IP dans chaque
+   commande show, pas un nom). L'API répond en HTTPS sur le port 4343.
 
 ## Configuration
 
-1. Ouvrez l'onglet **Configuration** de l'intégration.
-2. Renseignez la **latitude** et la **longitude** que la station météo de
-   démonstration doit observer (Paris par défaut), et choisissez votre unité
-   de température. L'**intervalle de rafraîchissement** règle la fréquence
-   de lecture de la station météo et de la puissance de la prise : toutes
-   les 5 minutes par défaut, toutes les minutes au plus.
-3. Enregistrez : les appareils apparaissent dans l'onglet **Découverte**,
-   prêts à être ajoutés.
+- **Adresse IP de l'AP maître** : ex. `192.168.1.2` (ajoutez `:port` si ce n'est pas 4343).
+- **Empreinte du certificat** (facultatif) : un AP Instant présente un certificat auto-signé. Laissez vide,
+  enregistrez, puis cliquez deux fois sur **Faire confiance au certificat** : le premier clic montre
+  l'empreinte SHA-256 vue (rien d'autre n'est envoyé), comparez-la avec celle que votre navigateur affiche
+  sur `https://<ip>:4343`, puis cliquez de nouveau dans les 2 minutes. Ou saisissez l'empreinte vous-même.
+  Rien, ni le mot de passe, n'est envoyé à un autre certificat ; si l'AP en présente un autre plus tard,
+  tout s'arrête et le statut montre la nouvelle empreinte.
+- **Identifiant** et **mot de passe** de l'AP : le mot de passe est gardé par Gladys dans sa base, jamais
+  réaffiché, envoyé seulement à l'AP maître à la connexion, une fois son certificat vérifié.
+- **Adresses MAC à suivre** : séparées par des virgules, 32 au plus, ex. `aa:bb:cc:dd:ee:ff`. Un téléphone
+  utilise souvent une adresse privée (aléatoire) par réseau Wi-Fi : copiez celle que ses réglages Wi-Fi
+  affichent pour ce réseau.
+- **Absent après** (minutes, 5 par défaut) : une adresse suivie absente de la liste des clients n'est dite
+  absente qu'après ce délai (un téléphone en veille quitte le Wi-Fi un moment).
+- **Rafraîchissement** (secondes, 60 par défaut, de 30 à 3600).
 
-Le réglage **Préférer la connexion locale** pilote la prise de
-démonstration : elle affiche en badge le canal réellement utilisé (local ou
-cloud), avec un point orange quand elle fonctionne en mode dégradé (local
-refusé, bascule cloud).
+## Appareils (Découverte)
 
-## Actions
+| Appareil              | Id                                       | Fonctions                                       |
+| --------------------- | ---------------------------------------- | ----------------------------------------------- |
+| Cluster Aruba Instant | `aruba-cluster:main`                     | points d'accès en ligne, clients Wi-Fi          |
+| Point d'accès         | `aruba-ap:<numéro de série>`             | en ligne (1/0), ses clients Wi-Fi               |
+| Client Wi-Fi          | `aruba-client:<MAC, 12 caractères hexa>` | présent sur le Wi-Fi (capteur de présence, 1/0) |
 
-- **Tester le fournisseur météo** — effectue une requête en direct vers
-  Open-Meteo et affiche la température et l'humidité actuelles sous le
-  bouton.
-- **Identifier un appareil** — choisissez un de vos appareils dans la liste
-  et il se signale (la lampe de démonstration « clignote » dans les logs).
+Les ids sont fixes : le numéro de série de l'AP (`Serial #` de `show aps`, en minuscules) et l'adresse MAC.
+Un AP dont le numéro de série est illisible est compté, sans appareil. Seules les adresses suivies
+deviennent des appareils ; les autres clients sont seulement comptés, et rien n'est gardé à leur sujet.
 
-## Scènes
+## Lecture
 
-L'intégration ajoute ses propres cartes à l'éditeur de scènes (Gladys 5.1
-ou plus récent), dans la catégorie **Intégrations** :
+Chaque lecture est une session : une connexion (`POST /rest/login`), `show aps`, `show clients`, puis une
+déconnexion (`POST /rest/logout`), envoyée après chaque connexion à laquelle l'AP a répondu, même si une
+commande show a échoué ou si l'intégration s'arrête entre-temps (une connexion coupée avant sa réponse
+laisse une session que l'AP ferme à sa propre expiration d'inactivité).
 
-- **Mouvement détecté** (déclencheur) — lance la scène quand un détecteur
-  de démonstration voit bouger quelque chose. Choisissez éventuellement le
-  détecteur et ce qui a bougé (personne, animal) ; laissés vides, toute
-  détection correspond. Les actions suivantes peuvent lire ce qui a bougé
-  avec `{{triggerEvent.data.target}}`.
-- **Identifier un appareil** (action) — fait se signaler l'appareil choisi.
-  Elle indique si l'appareil a pu se signaler, pour que les actions
-  suivantes puissent en dépendre.
+- Un AP absent d'une liste `show aps` complète est **hors ligne** (0) ; son nombre de clients est alors
+  inconnu.
+- Une adresse suivie présente dans la liste des clients est **présente** (1). Absente de listes complètes
+  plus longtemps que le délai d'absence : **absente** (0). Après un démarrage, une adresse jamais vue reste
+  inconnue jusqu'à ce qu'un délai complet soit passé.
+- Une liste des clients non lue, ou incomplète (une ligne illisible, plus de 4096 clients, un total qui
+  diffère des lignes) : la présence reste **inconnue**, rien n'est publié.
+- Une valeur inconnue n'est jamais publiée comme 0.
 
-## Tableau de bord
+## Erreurs
 
-Ajoutez le widget **État de la démo** à un tableau de bord : il affiche en
-direct la température de la station météo et la puissance de la prise du
-bureau, la connexion utilisée par la prise (en orange si dégradée) et la
-position observée. Son bouton **Identifier la lampe** fait se signaler la
-lampe de démonstration.
+- **Identifiant ou mot de passe refusé** (l'AP le dit à la connexion) : l'intégration arrête d'essayer,
+  pour ne pas verrouiller le compte, jusqu'à ce que vous enregistriez d'autres identifiants ou cliquiez sur
+  **Tester la connexion**. Un compte refusé n'est gardé dans `/data` que sous forme d'empreinte salée de
+  8 bits (elle ne peut jamais redonner le mot de passe), effacée au succès suivant. Un 401/403 sur une
+  commande show, une session expirée ou une connexion refusée pour trop de sessions n'est pas un refus.
+- **429 ou 5xx** : les lectures sont en pause (de 1 min à 6 h, le `Retry-After` de l'AP s'il est donné),
+  y compris après un redémarrage.
+- Autres échecs : réessayé, espacé (dès 30 s, doublé jusqu'à 30 min, jamais plus tôt que le
+  rafraîchissement).
+- **API REST introuvable** : vérifiez `allow-rest-api` sur l'AP maître.
 
-## Dépannage
+## Limites
 
-L'intégration journalise tout ce qu'elle fait : consultez les logs de
-l'intégration depuis l'interface Gladys (ou `docker logs` sur l'hôte) avec
-`LOG_LEVEL=debug` pour le détail complet.
+- Un cluster par intégration ; l'AP maître est lu (il répond pour tout le cluster).
+- La liste de `show clients` est le texte de la CLI dans la réponse JSON : l'intégration lit ses colonnes
+  par leur nom (`MAC Address`, `Name`, `Access Point`), à partir de la ligne de tirets sous elles.
+- Jamais testé avec un vrai AP Instant : la forme des réponses suit le guide et la référence CLI.

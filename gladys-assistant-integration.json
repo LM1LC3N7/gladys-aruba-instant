@@ -1,177 +1,162 @@
 {
   "manifest_version": 1,
   "type": "device",
-  "name": "Demo Devices Template",
+  "name": "Aruba Instant",
   "description": {
-    "en": "Starter template showing sensors, a switch, a dimmable light and a smart plug.",
-    "fr": "Template de démarrage : capteurs, interrupteur, lampe variable et prise connectée."
+    "en": "Aruba Instant access points (HPE): APs online, Wi-Fi clients, presence by MAC address. Read only.",
+    "fr": "Points d'accès Aruba Instant (HPE) : AP en ligne, clients Wi-Fi, présence par MAC. Lecture seule."
   },
-  "version": "1.0.0",
-  "docker_image": "ghcr.io/gladysassistant/integration-template-js:1.0.0",
+  "version": "0.1.0",
+  "docker_image": "ghcr.io/lm1lc3n7/gladys-aruba-instant:0.1.0",
   "gladys_version": ">=5.1.0",
-  "cover_image": "https://raw.githubusercontent.com/GladysAssistant/integration-template-js/master/cover.png",
-  "categories": ["lighting", "security", "environment"],
-  "transports": ["local", "cloud"],
+  "cover_image": "https://raw.githubusercontent.com/LM1LC3N7/gladys-aruba-instant/main/cover.png",
+  "categories": ["network"],
+  "transports": ["local"],
   "config_schema": [
     {
       "key": "intro",
       "type": "section",
-      "label": { "en": "Getting started", "fr": "Pour commencer" },
+      "label": { "en": "How it works", "fr": "Fonctionnement" },
       "description": {
-        "en": "The demo weather station reads real data from the free Open-Meteo API: pick the coordinates to observe. No account, no API key.",
-        "fr": "La station météo de démonstration lit de vraies données via l'API gratuite Open-Meteo : choisissez les coordonnées à observer. Pas de compte, pas de clé d'API."
+        "en": "Gladys reads your Aruba Instant cluster through the REST API of its master AP, over HTTPS (port 4343) on your network: the access points online, the number of Wi-Fi clients, and whether the MAC addresses you list below are connected (presence). Read only: the integration only sends the show commands \"show aps\" and \"show clients\", never a configuration command nor a reboot. The REST API must be enabled on the master AP (CLI command allow-rest-api). Never tested with a real device. Unofficial integration, not affiliated with HPE nor Aruba.",
+        "fr": "Gladys lit votre cluster Aruba Instant par l'API REST de son AP maître, en HTTPS (port 4343) sur votre réseau : les points d'accès en ligne, le nombre de clients Wi-Fi, et si les adresses MAC que vous listez plus bas sont connectées (présence). Lecture seule : l'intégration n'envoie que les commandes show « show aps » et « show clients », jamais une commande de configuration ni un redémarrage. L'API REST doit être activée sur l'AP maître (commande CLI allow-rest-api). Jamais testé avec un vrai appareil. Intégration non officielle, sans lien avec HPE ni Aruba."
       },
       "links": [
         {
-          "url": "https://open-meteo.com/en/docs",
-          "label": { "en": "Open-Meteo documentation", "fr": "Documentation Open-Meteo" }
+          "url": "https://arubanetworking.hpe.com/techdocs/Aruba-Instant-8.x-Books/812/Aruba-Instant-8.12.0.0-REST-API-Guide.pdf",
+          "label": {
+            "en": "Aruba Instant REST API Guide",
+            "fr": "Guide de l'API REST d'Aruba Instant"
+          }
         }
       ]
     },
     {
-      "key": "latitude",
-      "type": "number",
-      "label": { "en": "Latitude", "fr": "Latitude" },
+      "key": "host",
+      "type": "string",
+      "label": { "en": "IP address of the master AP", "fr": "Adresse IP de l'AP maître" },
       "description": {
-        "en": "Latitude used for the demo weather sensor.",
-        "fr": "Latitude utilisée par le capteur météo de démonstration."
+        "en": "The IPv4 address of the master Instant AP, or of the virtual controller (the API needs an IP address, not a name). HTTPS only; add :port if it is not 4343.",
+        "fr": "L'adresse IPv4 de l'AP Instant maître, ou du contrôleur virtuel (l'API demande une adresse IP, pas un nom). HTTPS uniquement ; ajoutez :port si ce n'est pas 4343."
       },
-      "placeholder": { "en": "e.g. 48.8566", "fr": "ex. 48.8566" },
-      "required": true,
-      "default": 48.8566,
-      "min": -90,
-      "max": 90
+      "placeholder": { "en": "e.g. 192.168.1.2", "fr": "ex. 192.168.1.2" },
+      "required": true
     },
     {
-      "key": "longitude",
-      "type": "number",
-      "label": { "en": "Longitude", "fr": "Longitude" },
-      "description": {
-        "en": "Longitude used for the demo weather sensor.",
-        "fr": "Longitude utilisée par le capteur météo de démonstration."
+      "key": "certificate_fingerprint",
+      "type": "string",
+      "label": {
+        "en": "Certificate fingerprint (SHA-256, optional)",
+        "fr": "Empreinte du certificat (SHA-256, facultatif)"
       },
-      "placeholder": { "en": "e.g. 2.3522", "fr": "ex. 2.3522" },
-      "required": true,
-      "default": 2.3522,
-      "min": -180,
-      "max": 180
+      "description": {
+        "en": "An Instant AP shows a self-signed certificate. Empty: click Trust the certificate twice after saving (the first click shows the fingerprint seen, nothing else is sent). Filled: only this certificate is accepted (the SHA-256 fingerprint shown by your browser). Nothing, the password neither, is sent to another certificate.",
+        "fr": "Un AP Instant présente un certificat auto-signé. Vide : cliquez deux fois sur Faire confiance au certificat après l'enregistrement (le premier clic montre l'empreinte vue, rien d'autre n'est envoyé). Rempli : seul ce certificat est accepté (l'empreinte SHA-256 affichée par votre navigateur). Rien, ni le mot de passe, n'est envoyé à un autre certificat."
+      },
+      "placeholder": {
+        "en": "e.g. AB:CD:…:EF (64 hex digits)",
+        "fr": "ex. AB:CD:…:EF (64 caractères hexa)"
+      },
+      "required": false
     },
     {
-      "key": "unit",
-      "type": "select",
-      "label": { "en": "Temperature unit", "fr": "Unité de température" },
+      "key": "username",
+      "type": "string",
+      "label": { "en": "User name of the AP", "fr": "Identifiant de l'AP" },
+      "description": {
+        "en": "An administrator account of the Instant AP (the REST API takes no other). Prefer a dedicated account you can change on its own.",
+        "fr": "Un compte administrateur de l'AP Instant (l'API REST n'en prend pas d'autre). Préférez un compte dédié, modifiable à part."
+      },
+      "required": true
+    },
+    {
+      "key": "password",
+      "type": "secret",
+      "label": { "en": "Password of the AP", "fr": "Mot de passe de l'AP" },
+      "description": {
+        "en": "Kept by Gladys in its database, never shown again, sent only to the master AP, in the login only, and only once its certificate is checked. If the AP refuses it, Gladys stops trying until you save other credentials or click Test.",
+        "fr": "Gardé par Gladys dans sa base, jamais réaffiché, envoyé seulement à l'AP maître, à la connexion seulement, et seulement une fois son certificat vérifié. Si l'AP le refuse, Gladys arrête d'essayer jusqu'à l'enregistrement d'autres identifiants ou un clic sur Tester."
+      },
+      "required": true
+    },
+    {
+      "key": "tracked_macs",
+      "type": "string",
+      "label": {
+        "en": "MAC addresses to track (presence)",
+        "fr": "Adresses MAC à suivre (présence)"
+      },
+      "description": {
+        "en": "The Wi-Fi addresses of the phones or devices whose presence you want in Gladys, separated by commas (32 at most), e.g. aa:bb:cc:dd:ee:ff. Each one becomes a device to add from the Discovery. Only these are kept; the other clients are only counted. A phone often uses a private address per Wi-Fi network: copy the one shown in its Wi-Fi settings for this network.",
+        "fr": "Les adresses Wi-Fi des téléphones ou appareils dont vous voulez la présence dans Gladys, séparées par des virgules (32 au plus), ex. aa:bb:cc:dd:ee:ff. Chacune devient un appareil à ajouter depuis la Découverte. Seules celles-ci sont gardées ; les autres clients sont seulement comptés. Un téléphone utilise souvent une adresse privée par réseau Wi-Fi : copiez celle affichée dans ses réglages Wi-Fi pour ce réseau."
+      },
+      "placeholder": {
+        "en": "e.g. aa:bb:cc:dd:ee:ff, 11:22:33:44:55:66",
+        "fr": "ex. aa:bb:cc:dd:ee:ff, 11:22:33:44:55:66"
+      },
       "required": false,
-      "default": "celsius",
-      "options": [
-        { "value": "celsius", "label": { "en": "Celsius", "fr": "Celsius" } },
-        { "value": "fahrenheit", "label": { "en": "Fahrenheit", "fr": "Fahrenheit" } }
-      ]
+      "default": ""
     },
     {
-      "key": "poll_frequency",
+      "key": "away_delay",
       "type": "number",
-      "label": { "en": "Refresh interval (s)", "fr": "Intervalle de rafraîchissement (s)" },
+      "label": { "en": "Away after (minutes)", "fr": "Absent après (minutes)" },
       "description": {
-        "en": "How often sensors are polled, in seconds (one minute minimum).",
-        "fr": "Fréquence d'interrogation des capteurs, en secondes (une minute minimum)."
+        "en": "A tracked address missing from the client list is said away only after this delay (a phone asleep leaves the Wi-Fi for a while). 0 to 60 minutes.",
+        "fr": "Une adresse suivie absente de la liste des clients n'est dite absente qu'après ce délai (un téléphone en veille quitte le Wi-Fi un moment). De 0 à 60 minutes."
       },
       "required": false,
-      "default": 300,
-      "min": 60,
+      "default": 5,
+      "min": 0,
+      "max": 60
+    },
+    {
+      "key": "poll_interval",
+      "type": "number",
+      "label": { "en": "Refresh (seconds)", "fr": "Rafraîchissement (secondes)" },
+      "description": {
+        "en": "How often Gladys reads the master AP (a login, two show commands, a logout). 30 to 3600 seconds.",
+        "fr": "Fréquence de lecture de l'AP maître (une connexion, deux commandes show, une déconnexion). De 30 à 3600 secondes."
+      },
+      "required": false,
+      "default": 60,
+      "min": 30,
       "max": 3600
+    },
+    {
+      "key": "language",
+      "type": "select",
+      "label": { "en": "Language of names and messages", "fr": "Langue des noms et messages" },
+      "description": {
+        "en": "The names of the devices and features at their creation, and the messages.",
+        "fr": "Les noms des appareils et fonctions à leur création, et les messages."
+      },
+      "required": false,
+      "default": "fr",
+      "options": [
+        { "value": "fr", "label": { "en": "French", "fr": "Français" } },
+        { "value": "en", "label": { "en": "English", "fr": "Anglais" } }
+      ]
     }
   ],
   "actions": [
     {
-      "key": "test_weather",
-      "label": { "en": "Test the weather provider", "fr": "Tester le fournisseur météo" },
+      "key": "test_connection",
+      "label": { "en": "Test the connection", "fr": "Tester la connexion" },
+      "description": {
+        "en": "Reads the master AP, again only when the last read is older than the refresh; otherwise it says the last result. While the credentials are refused, it tries them again (once per 10 s).",
+        "fr": "Lit l'AP maître, de nouveau seulement quand la dernière lecture est plus ancienne que le rafraîchissement ; sinon il donne le dernier résultat. Tant que les identifiants sont refusés, il les réessaie (une fois par 10 s)."
+      },
       "timeout_seconds": 30
     },
     {
-      "key": "identify",
-      "label": { "en": "Identify a device", "fr": "Identifier un appareil" },
-      "fields": [
-        {
-          "key": "device",
-          "type": "select",
-          "source": "devices",
-          "label": { "en": "Device", "fr": "Appareil" },
-          "required": true
-        }
-      ]
-    }
-  ],
-  "scene_triggers": [
-    {
-      "key": "motion_detected",
-      "label": { "en": "Motion detected", "fr": "Mouvement détecté" },
+      "key": "trust_certificate",
+      "label": { "en": "Trust the certificate", "fr": "Faire confiance au certificat" },
       "description": {
-        "en": "A demo motion sensor saw a person or an animal move.",
-        "fr": "Un détecteur de démonstration a vu bouger une personne ou un animal."
+        "en": "Two clicks: the first shows the fingerprint of the certificate the AP shows (nothing else is sent); compare it with your browser, then click again within 2 minutes to pin exactly that one. Also after a renewal of its certificate. Saving the configuration never does it.",
+        "fr": "Deux clics : le premier montre l'empreinte du certificat présenté par l'AP (rien d'autre n'est envoyé) ; comparez-la avec votre navigateur, puis cliquez de nouveau dans les 2 minutes pour épingler exactement celui-ci. Aussi après un renouvellement de son certificat. Enregistrer la configuration ne le fait jamais."
       },
-      "fields": [
-        {
-          "key": "device",
-          "type": "select",
-          "source": "devices",
-          "label": { "en": "Sensor", "fr": "Détecteur" }
-        },
-        {
-          "key": "target",
-          "type": "multi_select",
-          "label": { "en": "What moved", "fr": "Ce qui a bougé" },
-          "options": [
-            { "value": "person", "label": { "en": "Person", "fr": "Personne" } },
-            { "value": "animal", "label": { "en": "Animal", "fr": "Animal" } }
-          ]
-        }
-      ],
-      "variables": [
-        {
-          "key": "target",
-          "type": "string",
-          "label": { "en": "What moved", "fr": "Ce qui a bougé" }
-        }
-      ]
-    }
-  ],
-  "scene_actions": [
-    {
-      "key": "identify_device",
-      "label": { "en": "Identify a device", "fr": "Identifier un appareil" },
-      "description": {
-        "en": "Make a device signal itself (the demo light blinks).",
-        "fr": "Fait se signaler un appareil (la lampe de démonstration clignote)."
-      },
-      "timeout_seconds": 15,
-      "fields": [
-        {
-          "key": "device",
-          "type": "select",
-          "source": "devices",
-          "label": { "en": "Device", "fr": "Appareil" },
-          "required": true
-        }
-      ],
-      "outputs": [
-        {
-          "key": "signalled",
-          "type": "boolean",
-          "label": { "en": "Device signalled", "fr": "Appareil signalé" }
-        }
-      ]
-    }
-  ],
-  "widgets": [
-    {
-      "key": "demo_status",
-      "label": { "en": "Demo status", "fr": "État de la démo" },
-      "description": {
-        "en": "Live temperature and plug power, plug connection and observed location.",
-        "fr": "Température et puissance en direct, connexion de la prise, position observée."
-      },
-      "icon": "activity",
-      "action_timeout_seconds": 15
+      "timeout_seconds": 30
     }
   ]
 }

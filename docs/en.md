@@ -53,15 +53,17 @@ become devices; the other clients are only counted, and nothing about them is ke
 ## How it reads
 
 Each read is one session: a login (`POST /rest/login`), `show aps`, `show clients`, then a logout
-(`POST /rest/logout`), sent after every login the AP answered, even when a show failed or the integration
+(`POST /rest/logout` with the session id in the body, then, only if the AP does not take it, one
+`GET /rest/logout?sid=…`), sent after every login the AP answered, even when a show failed or the integration
 stops meanwhile (a login cut before its answer leaves a session the AP closes at its own idle timeout).
 
 - An AP missing from a complete `show aps` list is **offline** (0); its client count is then unknown.
 - A tracked address in the client list is **present** (1). Missing from complete lists for longer than the
   away delay: **away** (0). After a start, an address never seen stays unknown until a full delay has
-  passed.
+  passed since the first complete list.
 - A client list not read, or incomplete (a row that cannot be read, more than 4096 clients, a count that
-  differs from the rows): the presence stays **unknown**, nothing is published.
+  differs from the rows or is missing): the presence stays **unknown**, nothing is published; the count of
+  online APs from an incomplete `show aps` is not published either.
 - A value is never published as 0 when it is unknown.
 
 ## Errors
@@ -81,4 +83,8 @@ stops meanwhile (a login cut before its answer leaves a session the AP closes at
 - One cluster per integration; the master AP is read (it answers for the whole cluster).
 - The client list of `show clients` is the CLI text inside the JSON answer: the integration reads its
   columns by their names (`MAC Address`, `Name`, `Access Point`), from the line of dashes under them.
-- Never tested with a real Instant AP: the shapes of the answers follow the guide and the CLI reference.
+- Never tested with a real Instant AP: the shapes of the answers follow the guide as cited by other clients
+  and the CLI reference. The form of the logout is not confirmed: the POST form comes from the guide as
+  cited, the GET form from the PowerArubaIAP module; both are tried, the GET only when the POST is not
+  taken. If neither closes the session, the AP closes it at its own idle timeout, and a login may be
+  refused for too many sessions until then.

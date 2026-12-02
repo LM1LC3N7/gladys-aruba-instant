@@ -17,6 +17,7 @@ const C = 'test/realclock.test.js';
 const ALL = [A, R, G, C, 'test/manifest.test.js', 'test/encoding.test.js'];
 const APP = 'src/app.js';
 const ARUBA = 'src/aruba.js';
+const CONFIG = 'src/config.js';
 
 /** [name, file, from (found exactly once), to, test files]. */
 export const MUTANTS = [
@@ -39,17 +40,11 @@ export const MUTANTS = [
   [
     'a 401 without the envelope is no refusal',
     ARUBA,
-    "if (env && env.Status !== 'Success' && status >= 200",
-    "if ((status === 401 || (env && env.Status !== 'Success')) && status >= 200",
+    "if (env && env.Status !== 'Success' && (status",
+    "if ((status === 401 || (env && env.Status !== 'Success')) && (status",
     [R, A],
   ],
-  [
-    'the count of the CLI checked',
-    ARUBA,
-    '(counted === undefined || counted === table.rows.length)',
-    'true',
-    [R, A],
-  ],
+  ['the count of the CLI checked', ARUBA, 'counted === table.rows.length;', 'true;', [R, A]],
   ['rows not aligned skipped', ARUBA, '      if (!aligned) {', '      if (false) {', [R]],
   [
     'echo of the command checked',
@@ -153,10 +148,74 @@ export const MUTANTS = [
     'await this.publishStates();',
     [A],
   ],
+  [
+    'a table ends only on a blank or known summary line',
+    ARUBA,
+    "if (line.trim() === '' || SUMMARY_LINE.test(line)) break;",
+    "if (line.trim() === '' || /^[A-Za-z][A-Za-z0-9 #()/.-]*?\\s+:/.test(line)) break;",
+    [R],
+  ],
+  [
+    'the summary looked for on every line left',
+    ARUBA,
+    'after: lines.slice(j) };',
+    'after: lines.slice(j, j + 1) };',
+    [R],
+  ],
+  ['no summary: incomplete', ARUBA, 'counted !== undefined &&', 'counted === undefined ||', [R, A]],
+  [
+    'no idle cut before the first byte',
+    ARUBA,
+    '    sent = true;\n    req.end(body);',
+    '    sent = true;\n    armIdle();\n    req.end(body);',
+    [R],
+  ],
+  [
+    'refusal only on HTTP 200/401',
+    ARUBA,
+    '(status === 200 || status === 401)',
+    'status >= 200 && status < 500 && status !== 404',
+    [R],
+  ],
+  [
+    'logout by GET when the POST is not taken',
+    ARUBA,
+    'if (taken(posted)) return true;',
+    'return taken(posted);',
+    [R, A],
+  ],
+  ['trust: the fingerprint shown at the first click', APP, '      pending.fp !== fp ||\n', '', [A]],
+  [
+    'a pin typed makes another session',
+    CONFIG,
+    '  a.fingerprint === b.fingerprint &&\n',
+    '',
+    [A, G],
+  ],
+  [
+    'APs online only from a complete list',
+    APP,
+    'complete ? aps.length : undefined',
+    'aps.length',
+    [A],
+  ],
+  [
+    'away delay from the first complete list',
+    APP,
+    'this.firstClientsAt === undefined && clients.complete',
+    'this.firstClientsAt === undefined',
+    [A],
+  ],
 ];
 
 /** Equivalent mutants, with the reason (no test can tell them apart). */
 export const EQUIVALENT = [
+  [
+    'pin(): the typed fingerprint first',
+    APP,
+    'if (address === this.config.address && this.config.fingerprint) return this.config.fingerprint;',
+    'adoptConfigPin() writes the typed fingerprint into the pins at every start, /data loaded or not, so the pins hold the same value (the change of a typed pin is tested: mutant "a pin typed makes another session")',
+  ],
   [
     'refusal dropped when the account changes',
     APP,

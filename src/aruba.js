@@ -1,13 +1,15 @@
 // -----------------------------------------------------------------------------
-// The REST API of the master Instant AP, as described by the "Aruba Instant
-// 8.x REST API Guide" (HPE, 8.10 and 8.12; the same as the OEM "AOS-W Instant
-// REST API Guide"): HTTPS on port 4343, enabled on the AP by the CLI command
-// `allow-rest-api`.
+// The REST API of the master Instant AP, as the "Aruba Instant 8.x REST API
+// Guide" (HPE, 8.10 and 8.12; not read: its PDF answers 403) is cited for, the
+// field names confirmed by PowerArubaIAP (Apache-2.0, nothing copied): HTTPS
+// on port 4343, enabled on the AP by the CLI command `allow-rest-api`.
 //
 //   POST /rest/login      {"user": ..., "passwd": ...}  -> {"Status": "Success", "sid": ...}
 //   GET  /rest/show-cmd?iap_ip_addr=<ip>&cmd=<show command>&sid=<sid>
 //                         -> {"Status": "Success", "Command output": "<text of the CLI>"}
-//   POST /rest/logout     {"sid": ...}
+//   POST /rest/logout     {"sid": ...}   (the guide, as cited; not read: the PDF answers 403)
+//   GET  /rest/logout?sid=<sid>          (PowerArubaIAP, Disconnect-ArubaIAP): sent once
+//                         when the POST was not taken (404/405/400, "Failed")
 //
 // READ ONLY: the client sends only the two show commands of SHOW_COMMANDS
 // (any other text is refused before a byte leaves); no configuration
@@ -165,8 +167,10 @@ export function readFingerprint({ host, port, timeout = TIMINGS.connectTimeout }
 
 /**
  * One request on a pinned connection; resolves { status, headers, body }.
- * Never follows a redirection; the answer is cut beyond `maxBytes`, and when
- * no byte comes for `idleTimeout`.
+ * Never follows a redirection; the answer is cut beyond `maxBytes`. Before
+ * the first byte only the whole delay (`timeout`) counts (the AP runs the CLI
+ * command first, which can take seconds); once the answer has started, no
+ * byte for `idleTimeout` cuts it (a frozen read).
  */
 export async function pinnedRequest({
   host,
@@ -265,7 +269,6 @@ export async function pinnedRequest({
     });
     req.on('error', (err) => settle(networkError(err, sent)));
     sent = true;
-    armIdle();
     req.end(body);
   });
 }
@@ -320,7 +323,9 @@ export function loginOf(answer) {
   const json = parseAnswer(answer);
   const env = envelopeOf(json);
   const { status } = answer;
-  if (env && env.Status !== 'Success' && status >= 200 && status < 500 && status !== 404) {
+  // HTTP 200 or 401 with the envelope: the AP's own answer to the account. A
+  // 400 (bad JSON) or another status with it is a protocol error, not a refusal.
+  if (env && env.Status !== 'Success' && (status === 200 || status === 401)) {
     if (/session/i.test(errorTextOf(env))) {
       throw new ArubaError('busy', 'login not taken (sessions)', { status });
     }
@@ -365,8 +370,9 @@ export function showOf(answer, cmd) {
 
 /**
  * A table of the CLI: a header line, a line of dashes under each column
- * name, then one line per row, up to a blank line or a summary line
- * (`Number of Clients   :3`). The columns start where their dashes start
+ * name, then one line per row, up to a blank line or a known summary line
+ * (`Number of Clients   :3`, `Info timestamp :...`): never on another
+ * "text :" line, which can be a name typed by a user ("Bob : tel"). The columns start where their dashes start
  * (the CLI pads every column): a value is the text between its start and the
  * next column's. A row whose text runs over a column start is not aligned:
  * counted in `skipped`, never read wrong.
@@ -374,6 +380,8 @@ export function showOf(answer, cmd) {
  * @param {string[]} required column names that make the table the one looked for
  * @returns {{ rows: Record<string,string>[], skipped: number, overflow: boolean, after: string[] }}
  */
+const SUMMARY_LINE = /^(Number of Clients|Info timestamp)\s*:/;
+
 export function tableOf(text, required, max) {
   if (typeof text !== 'string') throw new ArubaError('format', 'no command output');
   const lines = text.split('\n', LIMITS.lines).map((l) => l.replace(/\r$/, ''));
@@ -394,7 +402,7 @@ export function tableOf(text, required, max) {
     let j = i + 2;
     for (; j < lines.length; j += 1) {
       const line = lines[j];
-      if (line.trim() === '' || /^[A-Za-z][A-Za-z0-9 #()/.-]*?\s+:/.test(line)) break;
+      if (line.trim() === '' || SUMMARY_LINE.test(line)) break;
       if (line.length > LIMITS.lineLength) {
         skipped += 1;
         continue;
@@ -412,7 +420,8 @@ export function tableOf(text, required, max) {
         Object.fromEntries(names.map((n, k) => [n, line.slice(starts[k], starts[k + 1]).trim()])),
       );
     }
-    return { rows, skipped, overflow, after: lines.slice(j, j + 10) };
+    // Every line left (bounded by LIMITS.lines): the summary can come after a blank line.
+    return { rows, skipped, overflow, after: lines.slice(j) };
   }
   throw new ArubaError('format', 'table not found in the command output');
 }
@@ -468,8 +477,8 @@ export function apsOf(text) {
 /**
  * The clients of `show clients` (run on the master: every client of the
  * cluster), by MAC address. `complete` is false when a row could not be
- * read, when there are more than the limit, or when the count the CLI gives
- * after the table differs from the rows read: then a tracked client not
+ * read, when there are more than the limit, when the count the CLI gives
+ * after the table is missing or differs from the rows read: then a tracked client not
  * seen is unknown, never "away".
  */
 export function clientsOf(text) {
@@ -492,10 +501,11 @@ export function clientsOf(text) {
     table.skipped === 0 &&
     bad === 0 &&
     !table.overflow &&
-    (counted === undefined || counted === table.rows.length);
+    counted !== undefined &&
+    counted === table.rows.length;
   return {
     clients,
-    total: counted ?? (complete ? table.rows.length : undefined),
+    total: counted,
     complete,
     overflow: table.overflow,
   };
@@ -551,22 +561,30 @@ export function createAruba({ host, port, pin, username, password, request, sign
       });
       return showOf(answer, cmd);
     },
-    /** Closes the session (its answer only says whether the AP took it). */
+    /**
+     * Closes the session: `POST /rest/logout {"sid"}` (the guide, as cited);
+     * when the AP does not take it (404/405/400, an envelope not "Success"),
+     * one `GET /rest/logout?sid=` (the form PowerArubaIAP sends). A 3xx, 429
+     * or 5xx, a timeout or a network error: nothing more. True when taken.
+     */
     async logout(sid, o = {}) {
-      const answer = await send({
+      const common = {
         host,
         port,
         pin,
-        method: 'POST',
-        path: PATHS.logout,
-        json: { sid },
         maxBytes: LIMITS.smallBytes,
         timeout: TIMINGS.logoutTimeout,
         signal,
         ...o,
-      });
-      parseAnswer(answer);
-      return answer.status >= 200 && answer.status < 300;
+      };
+      const taken = (answer) => {
+        const env = envelopeOf(parseAnswer(answer));
+        return answer.status >= 200 && answer.status < 300 && (!env || env.Status === 'Success');
+      };
+      const posted = await send({ ...common, method: 'POST', path: PATHS.logout, json: { sid } });
+      if (taken(posted)) return true;
+      const query = new URLSearchParams({ sid }).toString();
+      return taken(await send({ ...common, method: 'GET', path: `${PATHS.logout}?${query}` }));
     },
   };
 }

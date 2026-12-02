@@ -32,6 +32,7 @@ const onlyReadRoutes = (ar) => {
   for (const r of ar.requests) {
     const ok =
       (r.method === 'POST' && (r.path === '/rest/login' || r.path === '/rest/logout')) ||
+      (r.method === 'GET' && r.path === '/rest/logout') ||
       (r.method === 'GET' &&
         r.path === '/rest/show-cmd' &&
         ['show aps', 'show clients'].includes(r.query.cmd));
@@ -162,6 +163,28 @@ test('an AP missing from an incomplete list (a row not read) is not said offline
   const after = gladys.fake.states.filter((s) => s.device_feature_external_id === id);
   assert.equal(after.length, before);
   assert.equal(stateOf(ctx, 'ap', 'cnxx000002', F.AP_ONLINE), 1);
+  // The count of online APs from that list would undercount: not published.
+  assert.equal(stateOf(ctx, 'cluster', 'main', F.APS_ONLINE), 2);
+});
+
+test('presence: the delay of a never-seen address counts from the first COMPLETE list', async (t) => {
+  const { clientsText } = await import('./helpers/fakeAruba.js');
+  let first = true;
+  const ctx = await online(t, {
+    server: {
+      // The first list: the CLI counts 3, 2 rows read (incomplete).
+      outputFor: (cmd) =>
+        cmd === 'show clients' && first
+          ? clientsText([client('aa:bb:cc:00:00:01'), client('aa:bb:cc:00:00:02')], { count: 3 })
+          : undefined,
+    },
+  });
+  first = false;
+  // Complete lists from the next read (1 min) on: MAC3 unknown until 5 min after it.
+  for (let i = 0; i < 5; i += 1) await nextRead(ctx);
+  assert.equal(stateOf(ctx, 'client', MAC3, F.PRESENCE), undefined);
+  await nextRead(ctx);
+  assert.equal(stateOf(ctx, 'client', MAC3, F.PRESENCE), 0);
 });
 
 test('user name or password refused: kept (8-bit mark), never tried alone, lifted by new ones', async (t) => {
@@ -336,6 +359,47 @@ test('certificate: two clicks pin it; another one stops everything, its fingerpr
   await until(other, () => /certificate of the AP changed/.test(statusText(other)), 'pin status');
   assert.match(statusText(other), new RegExp(certs.impostor.fingerprint256));
   assert.equal(other.ar.requests.length, 0);
+});
+
+test('trust: a second click on ANOTHER certificate than the one shown pins nothing, shows it', async (t) => {
+  const ctx = await setup(t, { pinned: false });
+  const { app } = ctx;
+  const seen = [certs.device.fingerprint256, certs.impostor.fingerprint256];
+  app.readFingerprint = async () => seen.shift() ?? certs.impostor.fingerprint256;
+  assert.match((await app.trustCertificate()).en, new RegExp(certs.device.fingerprint256));
+  // The AP shows another certificate at the second click: shown again, never pinned.
+  const second = (await app.trustCertificate()).en;
+  assert.match(second, new RegExp(certs.impostor.fingerprint256));
+  assert.doesNotMatch(second, /pinned/);
+  assert.equal(ctx.store.data?.pins?.[ctx.ar.address], undefined);
+  assert.equal(app.memory.pins[ctx.ar.address], undefined);
+  // Confirmed by a second click on the same one: then pinned.
+  assert.match((await app.trustCertificate()).en, /pinned/);
+});
+
+test('a wrong fingerprint typed, then the right one: read at once, kept, connected', async (t) => {
+  const ctx = await setup(t, {
+    pinned: false,
+    config: { certificate_fingerprint: certs.impostor.fingerprint256 },
+  });
+  const { ar, app } = ctx;
+  await until(ctx, () => /certificate of the AP changed/.test(statusText(ctx)), 'pin status');
+  assert.equal(ar.requests.length, 0);
+  await app.configUpdated({ ...ctx.raw, certificate_fingerprint: certs.device.fingerprint256 });
+  await until(ctx, () => app.online, 'online at once');
+  await idle(ctx);
+  assert.equal(app.memory.pins[ar.address], certs.device.fingerprint256);
+  assert.match(statusText(ctx), /access point\(s\) online/);
+  assert.equal(ctx.gladys.fake.connectionStatus.connected, true);
+});
+
+test('logout: an AP that takes only GET ?sid= closes every session', async (t) => {
+  const ctx = await online(t, { server: { logoutMethod: 'GET' } });
+  await nextRead(ctx);
+  assert.equal(ctx.ar.logins, 2);
+  assert.equal(ctx.ar.logouts, 2);
+  assert.equal(ctx.ar.sessions.size, 0);
+  onlyReadRoutes(ctx.ar);
 });
 
 test('secrets: the password and session ids never in logs, statuses nor /data', async (t) => {

@@ -671,7 +671,8 @@ export class ArubaApp {
     this.pinError = undefined;
     for (const ap of aps.aps) if (ap.serial) this.knownAps.set(ap.serial, ap.name);
     if (clients) {
-      if (this.firstClientsAt === undefined) this.firstClientsAt = now;
+      // The away delay of a never-seen address counts from the first COMPLETE list.
+      if (this.firstClientsAt === undefined && clients.complete) this.firstClientsAt = now;
       for (const mac of this.config.macs) {
         const seen = clients.clients.get(mac);
         if (!seen) continue;
@@ -747,7 +748,8 @@ export class ArubaApp {
     };
     const { aps, complete } = this.aps;
     const cluster = idsOf(this.gladys, 'cluster', CLUSTER_ID);
-    add(cluster.feature(FEATURES.APS_ONLINE), aps.length);
+    // An incomplete list (a row not read, too many APs) undercounts: unknown.
+    add(cluster.feature(FEATURES.APS_ONLINE), complete ? aps.length : undefined);
     if (this.clients) add(cluster.feature(FEATURES.CLIENTS), this.clients.total);
     const read = new Map(aps.filter((a) => a.serial).map((a) => [a.serial, a]));
     for (const serial of new Set([...this.knownAps.keys(), ...this.createdIds('ap')])) {

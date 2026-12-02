@@ -17,7 +17,7 @@ import {
   showOf,
   tableOf,
 } from '../src/aruba.js';
-import { SHOW_COMMANDS } from '../src/constants.js';
+import { SHOW_COMMANDS, TIMINGS } from '../src/constants.js';
 import {
   PASSWORD,
   USER,
@@ -111,6 +111,11 @@ test('the login: refused only by the envelope of the AP; sessions, 401 without i
   };
   assert.equal(kind(ok({ Status: 'Failed', 'Error message': 'Invalid credentials' })), 'denied');
   assert.equal(kind(ok({ Status: 'Failed', 'Error message': 'x' }, 401)), 'denied');
+  assert.equal(kind(ok({ Status: 'Failed' })), 'denied');
+  // A 400 (bad JSON) or another status with the envelope: a protocol error, never a refusal.
+  assert.equal(kind(ok({ Status: 'Failed', 'Error message': 'Invalid JSON' }, 400)), 'format');
+  assert.equal(kind(ok({ Status: 'Failed' }, 422)), 'format');
+  assert.equal(kind(ok({ Status: 'Failed', 'Error message': 'x' }, 403)), 'forbidden');
   assert.equal(kind(ok({ Status: 'Failed', 'Error message': 'Maximum sessions reached' })), 'busy');
   assert.equal(kind({ status: 401, headers: {}, body: '<html>proxy</html>' }), 'unauth');
   assert.equal(kind({ status: 403, headers: {}, body: '' }), 'forbidden');
@@ -171,6 +176,45 @@ test('an answer too large is cut before it is read whole; a silent AP times out'
   );
 });
 
+test('a slow command: only the whole delay before the first byte; a stall mid-body is cut', async (t) => {
+  const { ar, make } = await server(t);
+  const aruba = make();
+  const sid = await aruba.login();
+  // The AP takes longer than the idle delay to run the command: still read.
+  ar.latencyMs = (r) => (r.path === '/rest/show-cmd' ? TIMINGS.idleTimeout + 500 : 0);
+  assert.equal(apsOf(await aruba.show(sid, SHOW_COMMANDS.APS)).aps.length, 2);
+  // An answer that stops in the middle of its body: cut after the idle delay, not the whole one.
+  ar.latencyMs = 0;
+  ar.replyFor = (r) => (r.path === '/rest/show-cmd' ? 'stall' : undefined);
+  const started = performance.now();
+  await rejectsKind(aruba.show(sid, SHOW_COMMANDS.APS), 'timeout');
+  assert.ok(performance.now() - started < TIMINGS.idleTimeout + 1000);
+});
+
+test('logout: POST {"sid"}; an AP that takes only GET ?sid= gets it once; a 5xx nothing more', async (t) => {
+  const { ar, make } = await server(t);
+  const aruba = make();
+  assert.equal(await aruba.logout(await aruba.login()), true);
+  assert.equal(ar.count('/rest/logout'), 1);
+  assert.equal(ar.sessions.size, 0);
+  ar.logoutMethod = 'GET';
+  const sid = await aruba.login();
+  assert.equal(await aruba.logout(sid), true);
+  assert.equal(ar.sessions.size, 0);
+  const tries = ar.requests.filter((r) => r.path === '/rest/logout').slice(1);
+  assert.deepEqual(
+    tries.map((r) => [r.method, r.query.sid ?? JSON.parse(r.body).sid]),
+    [
+      ['POST', sid],
+      ['GET', sid],
+    ],
+  );
+  ar.replyFor = (r) => (r.path === '/rest/logout' ? { status: 503, body: '' } : undefined);
+  const before = ar.count('/rest/logout');
+  await rejectsKind(aruba.logout(await aruba.login()), 'server');
+  assert.equal(ar.count('/rest/logout'), before + 1);
+});
+
 test('errors never carry the password, the session id nor the path', async (t) => {
   const { ar, make } = await server(t);
   const aruba = make();
@@ -224,9 +268,26 @@ test('a row not aligned, a bad MAC or a count that differs: the list is incomple
   assert.equal(clientsOf(shifted).total, 1, 'the count of the CLI stays');
   assert.equal(clientsOf(good.replace('aa:bb:cc:00:00:01', 'ff:ff:ff:ff:ff:ff')).complete, false);
   assert.equal(clientsOf(good.replace(':1\n', ':2\n')).complete, false);
-  // Without the summary, the rows are counted only when every one was read.
+  // Without the summary, nothing tells the list is whole: incomplete, total unknown.
   const bare = good.split('\nNumber of Clients')[0];
-  assert.equal(clientsOf(bare).total, 1);
+  assert.equal(clientsOf(bare).complete, false);
+  assert.equal(clientsOf(bare).total, undefined);
+  // The summary after a blank line is still found.
+  assert.equal(clientsOf(good.replace('\nNumber', '\n\nNumber')).complete, true);
+});
+
+test('a client name with " :" is a row, never the end of the table', () => {
+  const macs = Array.from({ length: 30 }, (_, i) => `aa:bb:cc:00:01:${String(i).padStart(2, '0')}`);
+  const list = clientsOf(
+    clientsText(macs.map((m, i) => client(m, i === 3 ? { name: 'Bob : tel' } : {}))),
+  );
+  assert.equal(list.clients.size, 30);
+  assert.equal(list.total, 30);
+  assert.equal(list.complete, true);
+  assert.equal(list.clients.get('aabbcc000103').name, 'Bob : tel');
+  const aps = apsOf(apsText([ap(1), ap(2, { name: 'hall : up' }), ap(3)]));
+  assert.equal(aps.aps.length, 3);
+  assert.equal(aps.aps[1].name, 'hall : up');
 });
 
 test('more rows than the limit: overflow, incomplete, the extra left out; linear on a large text', () => {

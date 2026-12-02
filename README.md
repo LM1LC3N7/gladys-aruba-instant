@@ -10,7 +10,7 @@ Unofficial, not affiliated with HPE nor Aruba. **Never tested with a real device
 
 - User guide: [English](docs/en.md), [français](docs/fr.md).
 - API: "Aruba Instant 8.x REST API Guide" (HPE): `POST /rest/login`, `GET /rest/show-cmd`,
-  `POST /rest/logout`; enable it on the master AP with `allow-rest-api`.
+  `POST /rest/logout` (else `GET /rest/logout?sid=`, form to confirm); enable it on the master AP with `allow-rest-api`.
 - Safety: one session per read, logged out after each login the AP answered; a refused account is never tried again alone; no
   feature writes to the APs.
 

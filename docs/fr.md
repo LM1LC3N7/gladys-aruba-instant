@@ -56,7 +56,8 @@ deviennent des appareils ; les autres clients sont seulement comptés, et rien n
 ## Lecture
 
 Chaque lecture est une session : une connexion (`POST /rest/login`), `show aps`, `show clients`, puis une
-déconnexion (`POST /rest/logout`), envoyée après chaque connexion à laquelle l'AP a répondu, même si une
+déconnexion (`POST /rest/logout` avec l'identifiant de session dans le corps, puis, seulement si l'AP ne
+la prend pas, un `GET /rest/logout?sid=…`), envoyée après chaque connexion à laquelle l'AP a répondu, même si une
 commande show a échoué ou si l'intégration s'arrête entre-temps (une connexion coupée avant sa réponse
 laisse une session que l'AP ferme à sa propre expiration d'inactivité).
 
@@ -64,9 +65,10 @@ laisse une session que l'AP ferme à sa propre expiration d'inactivité).
   inconnu.
 - Une adresse suivie présente dans la liste des clients est **présente** (1). Absente de listes complètes
   plus longtemps que le délai d'absence : **absente** (0). Après un démarrage, une adresse jamais vue reste
-  inconnue jusqu'à ce qu'un délai complet soit passé.
+  inconnue jusqu'à ce qu'un délai complet soit passé depuis la première liste complète.
 - Une liste des clients non lue, ou incomplète (une ligne illisible, plus de 4096 clients, un total qui
-  diffère des lignes) : la présence reste **inconnue**, rien n'est publié.
+  diffère des lignes ou qui manque) : la présence reste **inconnue**, rien n'est publié ; le nombre d'AP en
+  ligne d'une liste `show aps` incomplète n'est pas publié non plus.
 - Une valeur inconnue n'est jamais publiée comme 0.
 
 ## Erreurs
@@ -87,4 +89,8 @@ laisse une session que l'AP ferme à sa propre expiration d'inactivité).
 - Un cluster par intégration ; l'AP maître est lu (il répond pour tout le cluster).
 - La liste de `show clients` est le texte de la CLI dans la réponse JSON : l'intégration lit ses colonnes
   par leur nom (`MAC Address`, `Name`, `Access Point`), à partir de la ligne de tirets sous elles.
-- Jamais testé avec un vrai AP Instant : la forme des réponses suit le guide et la référence CLI.
+- Jamais testé avec un vrai AP Instant : la forme des réponses suit le guide tel que cité par d'autres
+  clients et la référence CLI. La forme de la déconnexion n'est pas confirmée : le POST vient du guide tel
+  que cité, le GET du module PowerArubaIAP ; les deux sont essayés, le GET seulement quand le POST n'est pas
+  pris. Si aucun ne ferme la session, l'AP la ferme à sa propre expiration d'inactivité, et une connexion
+  peut être refusée pour trop de sessions d'ici là.

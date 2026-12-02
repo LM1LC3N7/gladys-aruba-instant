@@ -7,7 +7,10 @@
 //
 // Every request is recorded (method, path, query, body); answers can be
 // replaced per request (`replyFor`), delayed (`latencyMs`) or held
-// (`silent`). Sessions are counted (open, closed by logout).
+// (`silent`), or cut in the middle of the body (`stall`). Sessions are
+// counted (open, closed by logout). `logoutMethod`: 'POST' (the guide's form,
+// `{"sid"}` in the body) or 'GET' (`?sid=` in the query, the PowerArubaIAP
+// form); the other form gets the 404 of an unknown route.
 // -----------------------------------------------------------------------------
 
 import { createServer } from 'node:https';
@@ -139,7 +142,8 @@ export async function fakeAruba({ cert = certs.device, ...options } = {}) {
     logouts: 0,
     sidSeq: 0,
     latencyMs: 0,
-    /** (request) => { status, body, headers } | 'silent' | 'drop' | undefined */
+    logoutMethod: 'POST',
+    /** (request) => { status, body, headers } | 'silent' | 'drop' | 'stall' | undefined */
     replyFor: undefined,
     requests: [],
     fingerprint: cert.fingerprint256,
@@ -169,12 +173,14 @@ export async function fakeAruba({ cert = certs.device, ...options } = {}) {
       ar.sessions.add(sid);
       return { status: 200, body: { Status: 'Success', sid } };
     }
-    if (r.method === 'POST' && r.path === '/rest/logout') {
-      let sid;
-      try {
-        sid = JSON.parse(r.body).sid;
-      } catch {
-        sid = undefined;
+    if (r.method === ar.logoutMethod && r.path === '/rest/logout') {
+      let sid = r.query.sid;
+      if (r.method === 'POST') {
+        try {
+          sid = JSON.parse(r.body).sid;
+        } catch {
+          sid = undefined;
+        }
       }
       if (!ar.sessions.delete(sid)) {
         return { status: 200, body: { Status: 'Failed', 'Error message': 'Invalid sid' } };
@@ -231,6 +237,12 @@ export async function fakeAruba({ cert = certs.device, ...options } = {}) {
     if (answer === 'silent') return;
     if (answer === 'drop') {
       req.socket.destroy();
+      return;
+    }
+    if (answer === 'stall') {
+      // Headers and the start of the body, then nothing more (held open).
+      res.writeHead(200, { 'content-type': 'application/json', 'content-length': '100000' });
+      res.write('{"Status": "Success", "Command output": "');
       return;
     }
     const text = typeof answer.body === 'string';

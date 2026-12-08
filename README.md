@@ -30,3 +30,5 @@ the architecture and the rules, `TODO.md` for the decisions and what comes next.
 
 Apache-2.0 (`LICENSE`). Written from the public REST API guide of HPE; no code of HPE or Aruba is here. See
 `THIRD_PARTY_NOTICES.md`.
+
+Aruba and its logo are trademarks of Hewlett Packard Enterprise Development LP. This integration is unofficial and is not affiliated with, endorsed or sponsored by Hewlett Packard Enterprise Development LP.

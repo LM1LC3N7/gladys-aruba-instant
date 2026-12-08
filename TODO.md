@@ -14,6 +14,7 @@ Handoff document: what is done, what was decided, what comes next.
 
 ## Decisions
 
+- 2026-12-08 — Logo: not found; arubanetworks.com and hpe.com could not be read (403 / no connection) so no official logo source was verifiable, and HPE only allows fair, non-misleading references to its marks; no logo, trademark notice added
 - **Version 0.1.0** set by hand in `package.json`, `package-lock.json`, the
   manifest and the `docker_image` tag (`ghcr.io/lm1lc3n7/gladys-aruba-instant:0.1.0`).
 - **Reference**: the "Aruba Instant 8.x REST API Guide" of HPE (8.10, 8.12)

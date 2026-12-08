@@ -88,3 +88,5 @@ stops meanwhile (a login cut before its answer leaves a session the AP closes at
   cited, the GET form from the PowerArubaIAP module; both are tried, the GET only when the POST is not
   taken. If neither closes the session, the AP closes it at its own idle timeout, and a login may be
   refused for too many sessions until then.
+
+Aruba and its logo are trademarks of Hewlett Packard Enterprise Development LP. This integration is unofficial and is not affiliated with, endorsed or sponsored by Hewlett Packard Enterprise Development LP.

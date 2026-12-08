@@ -94,3 +94,5 @@ laisse une session que l'AP ferme à sa propre expiration d'inactivité).
   que cité, le GET du module PowerArubaIAP ; les deux sont essayés, le GET seulement quand le POST n'est pas
   pris. Si aucun ne ferme la session, l'AP la ferme à sa propre expiration d'inactivité, et une connexion
   peut être refusée pour trop de sessions d'ici là.
+
+Aruba et son logo sont des marques de Hewlett Packard Enterprise Development LP. Cette intégration est non officielle, sans lien avec Hewlett Packard Enterprise Development LP ni approuvée par Hewlett Packard Enterprise Development LP.

@@ -6,6 +6,10 @@ All notable changes to this integration are documented in this file. The format 
 
 ## [Unreleased]
 
+### Changed
+
+- Trademark notice of Aruba in the README, the docs and THIRD_PARTY_NOTICES
+
 ## [0.1.1] - 2026-12-02
 
 ### Added
